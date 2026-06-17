@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Device Fingerprint Demo</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #f5f7fa;
+      color: #1a1a2e;
+      min-height: 100vh;
+      padding: 2rem 1rem;
+    }
+
+    .container { max-width: 900px; margin: 0 auto; }
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      margin-bottom: 2rem;
+    }
+    header .logo {
+      width: 44px; height: 44px;
+      background: #e2136e;
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      color: #fff; font-weight: 700; font-size: 1.1rem;
+    }
+    header h1 { font-size: 1.4rem; font-weight: 600; }
+    header p  { font-size: 0.82rem; color: #666; margin-top: 2px; }
+
+    .card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin-bottom: 1.25rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,.06);
+    }
+
+    .card h2 { font-size: 0.95rem; font-weight: 600; color: #444; margin-bottom: 1rem; }
+
+    /* Hash display */
+    .hashes {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+    @media (max-width: 600px) { .hashes { grid-template-columns: 1fr; } }
+
+    .hash-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 1rem;
+    }
+    .hash-box .label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      color: #888;
+      margin-bottom: 0.5rem;
+    }
+    .hash-box .value {
+      font-family: 'Courier New', monospace;
+      font-size: 0.78rem;
+      word-break: break-all;
+      color: #1a1a2e;
+    }
+    .hash-box.stable  .label { color: #0066cc; }
+    .hash-box.volatile .label { color: #cc6600; }
+
+    /* Loading / status */
+    .status {
+      display: flex; align-items: center; gap: 0.75rem;
+      font-size: 0.9rem; color: #555;
+      min-height: 2.5rem;
+    }
+    .spinner {
+      width: 20px; height: 20px;
+      border: 3px solid #e2e8f0;
+      border-top-color: #e2136e;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .status.done { color: #0a7a45; }
+
+    /* Timing badge */
+    .timing {
+      display: inline-block;
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      color: #0a7a45;
+      border-radius: 20px;
+      font-size: 0.75rem;
+      padding: 0.2rem 0.65rem;
+      margin-left: 0.5rem;
+    }
+
+    /* Action bar */
+    .actions { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.5rem; }
+
+    button {
+      padding: 0.55rem 1.25rem;
+      border-radius: 8px;
+      border: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary   { background: #e2136e; color: #fff; }
+    .btn-secondary { background: #f0f4f8; color: #333; border: 1px solid #d1d5db; }
+
+    .submit-status {
+      margin-top: 0.75rem;
+      font-size: 0.85rem;
+      min-height: 1.2em;
+    }
+    .submit-status.ok  { color: #0a7a45; }
+    .submit-status.err { color: #cc1111; }
+
+    /* JSON output */
+    pre {
+      font-family: 'Courier New', monospace;
+      font-size: 0.78rem;
+      line-height: 1.55;
+      background: #0f172a;
+      color: #94a3b8;
+      border-radius: 8px;
+      padding: 1.25rem;
+      overflow-x: auto;
+      max-height: 520px;
+      white-space: pre;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div class="logo">bK</div>
+    <div>
+      <h1>Device Fingerprint Demo</h1>
+      <p>First-party fraud detection</p>
+    </div>
+  </header>
+
+  <!-- Collection status -->
+  <div class="card">
+    <h2>Collection status</h2>
+    <div class="status" id="status">
+      <div class="spinner" id="spinner"></div>
+      <span id="statusText">Collecting signals — font probe may take a moment…</span>
+    </div>
+  </div>
+
+  <!-- Hash summary -->
+  <div class="card">
+    <h2>Fingerprint hashes</h2>
+    <div class="hashes">
+      <div class="hash-box stable">
+        <div class="label">Stable hash (low-entropy, OS/HW signals)</div>
+        <div class="value" id="stableHash">—</div>
+      </div>
+      <div class="hash-box volatile">
+        <div class="label">Volatile hash (rendering / UA signals)</div>
+        <div class="value" id="volatileHash">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Actions -->
+  <div class="card">
+    <h2>Submit to backend</h2>
+    <div class="actions">
+      <button class="btn-primary"   id="btnSubmit"  disabled>POST to /api/v1/fingerprint</button>
+      <button class="btn-secondary" id="btnRecollect">Re-collect</button>
+    </div>
+    <div class="submit-status" id="submitStatus"></div>
+  </div>
+
+  <!-- Balance API demo -->
+  <div class="card">
+    <h2>Call balance API <code style="font-size:0.78rem;color:#888">GET /api/v1/balance</code></h2>
+    <p style="font-size:0.83rem;color:#555;margin-bottom:0.9rem">
+      Uses soft FP enforcement. Submit the fingerprint first to get an
+      <code>X-FP-Token</code>, then call this endpoint to see it verified.
+      Calling without a token still succeeds but the response flags <code>missing: true</code>.
+    </p>
+    <div class="actions">
+      <button class="btn-primary" id="btnBalance">GET /api/v1/balance</button>
+    </div>
+    <div class="submit-status" id="balanceStatus"></div>
+    <pre id="balanceOutput" style="display:none;margin-top:0.75rem"></pre>
+  </div>
+
+  <!-- Full JSON output -->
+  <div class="card">
+    <h2>Full payload <span class="timing" id="timing" style="display:none"></span></h2>
+    <pre id="output">Collecting…</pre>
+  </div>
+
+</div>
+
+<script type="module">
+import { collectFingerprint } from './fingerprint.js';
+
+const elStatus      = document.getElementById('status');
+const elStatusText  = document.getElementById('statusText');
+const elSpinner     = document.getElementById('spinner');
+const elStable      = document.getElementById('stableHash');
+const elVolatile    = document.getElementById('volatileHash');
+const elOutput      = document.getElementById('output');
+const elTiming      = document.getElementById('timing');
+const elSubmit      = document.getElementById('btnSubmit');
+const elRecollect   = document.getElementById('btnRecollect');
+const elSubmitStatus = document.getElementById('submitStatus');
+
+let lastPayload = null;
+// Local correlation ID — used only for logging and UI state, never sent to the server.
+// Session binding in X-FP-Token is tied to the server-side auth credential (JWT/cookie),
+// not to any client-generated ID, because client headers are trivially copyable.
+const LOCAL_CORRELATION_ID = (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2));
+
+async function collect() {
+  // Reset state
+  elSpinner.style.display = '';
+  elStatusText.textContent = 'Collecting signals — font probe may take a moment…';
+  elStatus.className = 'status';
+  elStable.textContent   = '—';
+  elVolatile.textContent = '—';
+  elOutput.textContent   = 'Collecting…';
+  elTiming.style.display = 'none';
+  elSubmit.disabled = true;
+  elSubmitStatus.textContent = '';
+
+  const fp = await collectFingerprint();
+  lastPayload = fp;
+
+  // Update status
+  elSpinner.style.display = 'none';
+  const errorCount = Object.keys(fp.meta.probeErrors ?? {}).length;
+  elStatus.className = fp.meta.partial ? 'status' : 'status done';
+  elStatusText.textContent =
+    `${fp.meta.partial ? '⚠ Partial — ' : 'Done — '}` +
+    `${fp.meta.collectionDurationMs} ms  ·  ` +
+    `${fp.antiTamper.flags.length} anti-tamper flag(s)  ·  ` +
+    `${fp.fonts.detected.length} font(s) detected` +
+    (errorCount ? `  ·  ${errorCount} probe error(s)` : '');
+
+  // Hashes
+  elStable.textContent   = fp.stableHash   ?? 'unavailable (requires HTTPS)';
+  elVolatile.textContent = fp.volatileHash ?? 'unavailable (requires HTTPS)';
+
+  // Timing badge
+  elTiming.textContent   = `${fp.meta.collectionDurationMs} ms`;
+  elTiming.style.display = '';
+
+  // Full JSON
+  elOutput.textContent = JSON.stringify(fp, null, 2);
+
+  elSubmit.disabled = false;
+}
+
+elSubmit.addEventListener('click', async () => {
+  if (!lastPayload) return;
+  elSubmit.disabled = true;
+  elSubmitStatus.textContent = 'Submitting…';
+  elSubmitStatus.className   = 'submit-status';
+
+  try {
+    const resp = await fetch('/api/v1/fingerprint', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      // No X-Session-ID header. The server binds the returned fpToken to
+      // the authenticated session it already knows from the auth credential
+      // (JWT or HttpOnly cookie). Sending a client-generated ID here would
+      // defeat the binding — it's just another copyable header.
+      body: JSON.stringify(lastPayload),
+    });
+    const body = await resp.json();
+
+    // Store the server-issued signed token so subsequent API calls can prove
+    // device identity without re-submitting the full payload.
+    // X-FP-Token is bound to SESSION_ID — copying it to another session is rejected.
+    if (body.fpToken) {
+      sessionStorage.setItem('fp_token', body.fpToken);
+    }
+
+    elSubmitStatus.textContent =
+      `${resp.status} — risk score: ${body.risk?.score ?? '?'}  ·  ` +
+      `hash mismatch: ${body.hashMismatch}  ·  ` +
+      `reasons: ${(body.risk?.reasons ?? []).join(', ') || 'none'}` +
+      (body.fpToken ? '  ·  fp_token stored' : '');
+    elSubmitStatus.className = `submit-status ${resp.ok ? 'ok' : 'err'}`;
+  } catch (err) {
+    elSubmitStatus.textContent = `Network error: ${err.message}`;
+    elSubmitStatus.className   = 'submit-status err';
+  } finally {
+    elSubmit.disabled = false;
+  }
+});
+
+// Helper for other API calls — attach the fp token as an additional device-proof header.
+// The auth credential (JWT Bearer or session cookie) is sent by the browser automatically.
+// Do not add X-Session-ID here: it would be another copyable header that weakens binding.
+// Usage: fetch('/api/v1/transfer', { method: 'POST', headers: fpHeaders(), body: ... })
+function fpHeaders() {
+  const h = {};
+  const token = sessionStorage.getItem('fp_token');
+  if (token) h['X-FP-Token'] = token;
+  return h;
+}
+
+// ── Balance API demo ──────────────────────────────────────────────────────────
+const elBalance       = document.getElementById('btnBalance');
+const elBalanceStatus = document.getElementById('balanceStatus');
+const elBalanceOutput = document.getElementById('balanceOutput');
+
+elBalance.addEventListener('click', async () => {
+  elBalance.disabled = true;
+  elBalanceStatus.textContent = 'Calling…';
+  elBalanceStatus.className   = 'submit-status';
+  elBalanceOutput.style.display = 'none';
+
+  try {
+    const resp = await fetch('/api/v1/balance', {
+      method:  'GET',
+      headers: fpHeaders(),   // attaches X-FP-Token if stored
+    });
+    const body = await resp.json();
+
+    const verified = body.fp?.verified;
+    elBalanceStatus.textContent =
+      `${resp.status} — fp verified: ${verified}` +
+      (body.fp?.missing  ? '  ·  token was absent (flagged)'      : '') +
+      (body.fp?.risk     ? `  ·  risk: ${body.fp.risk}`           : '') +
+      (verified          ? `  ·  stableHash: ${String(body.fp?.stableHash ?? '').slice(0, 12)}…` : '');
+    elBalanceStatus.className = `submit-status ${resp.ok ? 'ok' : 'err'}`;
+
+    elBalanceOutput.textContent   = JSON.stringify(body, null, 2);
+    elBalanceOutput.style.display = '';
+  } catch (err) {
+    elBalanceStatus.textContent = `Network error: ${err.message}`;
+    elBalanceStatus.className   = 'submit-status err';
+  } finally {
+    elBalance.disabled = false;
+  }
+});
+
+elRecollect.addEventListener('click', collect);
+
+// Kick off on page load
+collect();
+</script>
+</body>
+</html>
